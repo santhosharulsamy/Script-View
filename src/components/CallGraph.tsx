@@ -75,30 +75,32 @@ export default function CallGraph({ analysis, activeFn, onSelectFunction }: Prop
                 transform={`translate(${n.x},${n.y})`}
                 onClick={() => !n.external && onSelectFunction(n.name)}
               >
-                {isActive && !n.external && <circle r={62} fill="url(#fnglow)" />}
-                {n.external ? (
-                  <>
-                    <rect x={-pillW / 2} y={-15} width={pillW} height={30} rx={15} className="call-node-ring" />
-                    <text className="call-node-name" textAnchor="middle" dy={4}>
-                      {label}
-                    </text>
-                  </>
-                ) : (
-                  <>
-                    <circle r={40} className="call-node-ring" />
-                    <circle
-                      r={36}
-                      className="call-node-fill"
-                      style={{ fill: `hsla(${190 - heat * 130}, 85%, 62%, ${0.13 + heat * 0.22})` }}
-                    />
-                    <text className="call-node-name" textAnchor="middle" dy={-3}>
-                      {label}
-                    </text>
-                    <text className="call-node-sub" textAnchor="middle" dy={13}>
-                      {n.complexity > 1 ? `c${n.complexity}` : 'fn'}
-                    </text>
-                  </>
-                )}
+                <g className="call-node-inner">
+                  {isActive && !n.external && <circle r={62} fill="url(#fnglow)" />}
+                  {n.external ? (
+                    <>
+                      <rect x={-pillW / 2} y={-15} width={pillW} height={30} rx={15} className="call-node-ring" />
+                      <text className="call-node-name" textAnchor="middle" dy={4}>
+                        {label}
+                      </text>
+                    </>
+                  ) : (
+                    <>
+                      <circle r={40} className="call-node-ring" />
+                      <circle
+                        r={36}
+                        className="call-node-fill"
+                        style={{ fill: `hsla(${190 - heat * 130}, 85%, 62%, ${0.13 + heat * 0.22})` }}
+                      />
+                      <text className="call-node-name" textAnchor="middle" dy={-3}>
+                        {label}
+                      </text>
+                      <text className="call-node-sub" textAnchor="middle" dy={13}>
+                        {n.complexity > 1 ? `c${n.complexity}` : 'fn'}
+                      </text>
+                    </>
+                  )}
+                </g>
               </g>
             );
           })}

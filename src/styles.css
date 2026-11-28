@@ -1057,9 +1057,15 @@ button {
 }
 .call-node {
   cursor: pointer;
+}
+/* The press scale lives on an inner group: a transform on the outer <g> would
+   override its translate attribute and snap the node to the origin. */
+.call-node-inner {
+  transform-box: fill-box;
+  transform-origin: center;
   transition: transform 0.16s ease;
 }
-.call-node:active {
+.call-node:active .call-node-inner {
   transform: scale(0.96);
 }
 .call-node-ring {
