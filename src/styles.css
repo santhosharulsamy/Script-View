@@ -272,6 +272,29 @@ button {
   color: var(--dim);
 }
 
+.permalink {
+  font-size: 11px;
+  padding: 5px 10px;
+}
+
+.permalink-toast {
+  position: fixed;
+  left: 50%;
+  bottom: 22px;
+  transform: translateX(-50%);
+  background: rgba(11, 16, 26, 0.96);
+  border: 1px solid rgba(94, 234, 212, 0.3);
+  color: #d6fff7;
+  font-size: 11.5px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(12px);
+  z-index: 60;
+  max-width: min(560px, calc(100% - 24px));
+  animation: fadeUp 0.2s ease;
+}
+
 /* ---------- workspace ---------- */
 .workspace {
   flex: 1;

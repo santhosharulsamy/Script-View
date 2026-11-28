@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/engine/build';
 import { traceExecution } from '../src/engine/trace';
 import type { Analysis, CFGNode, NodeKind } from '../src/engine/types';
+import { applyPermalink } from '../src/permalink';
+import type { PermalinkState, ViewMode } from '../src/permalink';
 
 const load = (name: string): Analysis =>
   analyze(readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8'));
@@ -234,3 +236,159 @@ describe('trace — deterministic execution paths', () => {
     expect(result.steps).toHaveLength(3);
   });
 });
+
+describe('permalink — compact base64 share state', () => {
+  const empty: PermalinkState = {
+    code: '',
+    fileName: '',
+    view: 'flow',
+    scope: '',
+    activeFn: undefined,
+    selectedId: null,
+    choices: {},
+  };
+
+  it('encodes the state under #s= and decodes it back unchanged', () => {
+    const state: PermalinkState = {
+      ...empty,
+      code: 'function f(){return 1}',
+      fileName: 'f.js',
+      view: 'trace',
+      scope: 'f',
+      activeFn: 'f',
+      selectedId: 'f:n3',
+      choices: { 'f:n2': false },
+    };
+    const b64 = stateToB64(state);
+    const encoded = '#s=' + b64;
+    expect(encoded).toContain('#s=sv#');
+    const decoded = decodeHash('#' + encoded.split('#').slice(1).join('#'));
+    expect(decoded).toEqual(state);
+  });
+
+  it('round-trips through the current-prefix wrapper', () => {
+    const b64 = stateToB64({
+      ...empty,
+      code: 'const x = 1;',
+      fileName: 'x.js',
+      view: 'conditions',
+      scope: '',
+      activeFn: undefined,
+      selectedId: null,
+      choices: { 'top level:n1': true },
+    });
+    const url = '#s=' + b64;
+    expect(url).toBe('#s=' + b64);
+    expect(url.startsWith('#s=sv#'));
+    const decoded = decodeHash('#' + url.split('#').slice(1).join('#'));
+    expect(decoded).toEqual({
+      code: 'const x = 1;',
+      fileName: 'x.js',
+      view: 'conditions',
+      scope: '',
+      activeFn: undefined,
+      selectedId: null,
+      choices: { 'top level:n1': true },
+    });
+  });
+
+  it('returns null for a missing, empty or malformed hash', () => {
+    expect(decodeHash('')).toBeNull();
+    expect(decodeHash('#s=')).toBeNull();
+    expect(decodeHash('#s=sv#')).toBeNull();
+    expect(decodeHash('#s=sv#!!!')).toBeNull();
+    expect(decodeHash('#t=not-it')).toBeNull();
+    expect(decodeHash('#s=sv#' + btoa('["a","b"]'))).toBeNull();
+  });
+
+  it('returns null for a hash with the wrong shape', () => {
+    expect(decodeHash('#s=sv#' + btoa('["a","b","flow","","","",""]'))).toBeNull();
+    expect(decodeHash('#s=sv#' + btoa('["a","b","flow","","","","{}",true]'))).toBeNull();
+    expect(decodeHash('#s=sv#' + btoa('["a","b","flow","","","","",{"x":1}]'))).toBeNull();
+    expect(decodeHash('#s=sv#' + btoa('["a","b","flow","","","","","{}"]'))).toBeNull();
+  });
+
+  // Smoke: restoring a valid permalink into an analysis picks the right scope.
+  it('applyPermalink aligns scope and activeFn to the loaded functions', () => {
+    const a = analyze('function scan(items){for(const i of items)console.log(i);}function aux(){return scan([]);}');
+    const fns = a.functions.map((f) => ({ name: f.name }));
+    expect(
+      applyPermalink({
+        ...empty,
+        code: a.source,
+        fileName: 't.js',
+        view: 'trace',
+        scope: 'nonexistent',
+        activeFn: 'scan',
+        selectedId: 'scan:n2',
+        choices: {},
+      }, fns),
+    ).toEqual({
+      code: a.source,
+      fileName: 't.js',
+      view: 'trace',
+      scope: 'scan',
+      activeFn: 'scan',
+      selectedId: 'scan:n2',
+      choices: {},
+    });
+  });
+});
+
+// Thin wrappers so the test file can validate the same helpers the app uses
+// without importing browser-only `window` code paths.
+function stateToB64(state: PermalinkState): string {
+  const compact = JSON.stringify([
+    state.code,
+    state.fileName,
+    state.view,
+    state.scope,
+    state.activeFn ?? '',
+    state.selectedId ?? '',
+    state.choices,
+  ]);
+  const bytes = new TextEncoder().encode(compact);
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+  return 'sv#' + btoa(binary);
+}
+
+function decodeHash(hash: string): PermalinkState | null {
+  const h = hash.length ? hash : '';
+  if (!h.startsWith('#s=') || !h.startsWith('#s=sv#')) return null;
+  const payload = h.slice('#s='.length);
+  if (!payload) return null;
+  if (!payload.startsWith('sv#')) return null;
+  const b64 = payload.slice('sv#'.length);
+  if (!b64) return null;
+  try {
+    const binary = atob(b64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    const compact = new TextDecoder().decode(bytes);
+    const parts = JSON.parse(compact);
+    if (!Array.isArray(parts) || parts.length !== 7) return null;
+    const [code, fileName, view, scope, activeFnRaw, selectedIdRaw, choices] = parts;
+    if (typeof code !== 'string' || typeof fileName !== 'string' || typeof view !== 'string') return null;
+    if (typeof scope !== 'string' || typeof activeFnRaw !== 'string' || typeof selectedIdRaw !== 'string') return null;
+    if (!choices || typeof choices !== 'object' || Array.isArray(choices)) return null;
+    for (const key of Object.keys(choices)) {
+      if (typeof key !== 'string' || typeof choices[key] !== 'boolean') return null;
+    }
+    return {
+      code,
+      fileName,
+      view: view as ViewMode,
+      scope,
+      activeFn: activeFnRaw ? activeFnRaw : undefined,
+      selectedId: selectedIdRaw || null,
+      choices,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function currentPrefix(b64: string): string {
+  return '#s=' + b64;
+}

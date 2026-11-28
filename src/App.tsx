@@ -1,4 +1,4 @@
-import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import AskPanel from './components/AskPanel';
 import CallGraph from './components/CallGraph';
 import CodeEditor from './components/CodeEditor';
@@ -11,6 +11,8 @@ import VariableTimeline from './components/VariableTimeline';
 import { analyze } from './engine/build';
 import { layoutFlow } from './engine/layout';
 import { answerQuery, type Answer, type ViewMode } from './engine/query';
+import Permalink from './components/Permalink';
+import { applyPermalink, currentPermalink, readPermalink } from './permalink';
 import { DEFAULT_SAMPLE, SAMPLES } from './engine/samples';
 import { traceExecution } from './engine/trace';
 import type { Issue } from './engine/types';
@@ -37,11 +39,26 @@ export default function App() {
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const [sampleOpen, setSampleOpen] = useState(false);
   const [fileName, setFileName] = useState(DEFAULT_SAMPLE.name);
+  const pendingPermalink = useRef(readPermalink());
+  const permalinkRef = useRef<string | null>(null);
 
   const scope =
     activeFn && analysis.functions.some((f) => f.name === activeFn)
       ? activeFn
       : analysis.functions.find((f) => f.defined)?.name ?? analysis.functions[0]?.name ?? '';
+
+  useEffect(() => {
+    const p = pendingPermalink.current;
+    if (!p) return;
+    pendingPermalink.current = null;
+    const applied = applyPermalink(p, analysis.functions);
+    if (applied.code !== code) setCode(applied.code);
+    if (applied.fileName !== fileName) setFileName(applied.fileName);
+    if (applied.view !== view) setView(applied.view);
+    if (applied.scope !== scope) setActiveFn(applied.activeFn);
+    if (applied.selectedId !== selectedId) setSelectedId(applied.selectedId);
+    if (JSON.stringify(applied.choices) !== JSON.stringify(choices)) setChoices(applied.choices);
+  }, [analysis.functions]);
 
   const scopedNodes = useMemo(
     () => analysis.nodeOrder.map((id) => analysis.nodes[id]).filter((n) => n.fn === scope),
@@ -58,9 +75,30 @@ export default function App() {
     [analysis, scope, choices, view],
   );
 
-  const answerFocus = useMemo(() => new Set(answer?.focusNodes ?? []), [answer]);
-  const traceNodes = useMemo(() => new Set(trace?.nodeIds ?? []), [trace]);
-  const activeEdges = useMemo(() => new Set(trace?.edgeIds ?? []), [trace]);
+  const latest = useMemo(
+    () => ({
+      code,
+      fileName,
+      view,
+      scope,
+      activeFn,
+      selectedId,
+      choices,
+    }),
+    [code, fileName, view, scope, activeFn, selectedId, choices],
+  );
+  useEffect(() => {
+    if (latest.code || latest.fileName || latest.view || latest.scope || latest.activeFn || latest.selectedId || Object.keys(latest.choices).length) {
+      permalinkRef.current = currentPermalink(latest);
+      window.history.replaceState(null, '', permalinkRef.current);
+    } else if (window.location.hash) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [latest]);
+
+  const answerFocus = useMemo(() => new Set(answer?.focusNodes ?? []) as Set<string>, [answer]);
+  const traceNodes = useMemo(() => new Set(trace?.nodeIds ?? []) as Set<string>, [trace]);
+  const activeEdges = useMemo(() => new Set(trace?.edgeIds ?? []) as Set<string>, [trace]);
   const focus = view === 'trace' && trace ? traceNodes : answerFocus;
 
   const selected = selectedId ? analysis.nodes[selectedId] : null;
@@ -77,6 +115,7 @@ export default function App() {
 
   useEffect(() => {
     setChoices({});
+    permalinkRef.current = null;
   }, [scope, code]);
 
   const selectNode = (id: string) => {
@@ -166,6 +205,7 @@ export default function App() {
             health {m.health}
           </span>
           <span className="lang-pill">{analysis.language}</span>
+          <Permalink />
           <div className="menu">
             <button className="btn-ghost" onClick={() => setSampleOpen((o) => !o)}>
               Samples ▾
