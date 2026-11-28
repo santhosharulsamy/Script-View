@@ -20,7 +20,7 @@ export default function CallGraph({ analysis, activeFn, onSelectFunction }: Prop
           <span><i className="lg lg-ext" /> external</span>
           <span><i className="lg lg-rec" /> recursive cycle</span>
         </div>
-        <svg viewBox={`0 0 ${layout.width} ${layout.height}`} className={`callgraph-svg${layout.nodes.length ? ' has-glow' : ''}`}>
+        <svg viewBox={`0 0 ${layout.width} ${layout.height}`} className="callgraph-svg">
           <defs>
             <marker id="callarrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
               <path d="M0,1 L9,5 L0,9 z" fill="#4b5f80" />
