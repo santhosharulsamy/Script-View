@@ -488,28 +488,27 @@ function collectConditions(stmts: Stmt[]): number {
   return count;
 }
 
+/** Index just past the quoted run at `start`, where `src[start]` is the quote. */
+function quoteEnd(src: string, start: number): number {
+  const quote = src[start];
+  for (let i = start + 1; i < src.length; i++) {
+    if (src[i] === '\\') i++;
+    else if (src[i] === quote) return i + 1;
+  }
+  return src.length;
+}
+
 /** Index of the `}` closing the `{` at `open`, ignoring braces inside strings. */
 function braceEnd(src: string, open: number): number {
   let depth = 0;
   for (let i = open; i < src.length; i++) {
     const c = src[i];
     if (c === '"' || c === "'" || c === '`') {
-      i++;
-      while (i < src.length) {
-        if (src[i] === '\\') {
-          i += 2;
-          continue;
-        }
-        if (src[i] === c) break;
-        i++;
-      }
+      i = quoteEnd(src, i) - 1;
       continue;
     }
     if (c === '{') depth++;
-    else if (c === '}') {
-      depth--;
-      if (depth === 0) return i;
-    }
+    else if (c === '}' && --depth === 0) return i;
   }
   return -1;
 }
