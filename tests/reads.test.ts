@@ -52,6 +52,29 @@ describe('reads — code only', () => {
   });
 });
 
+describe('unused parameters', () => {
+  const unused = (code: string) =>
+    analyze(code).issues.filter((i) => /never reads/.test(i.title));
+
+  it('does not report a parameter whose name starts with $ as unused', () => {
+    const issues = unused(`function two($x, other) {
+  const a = $x;
+  const b = a + other;
+  return b;
+}`);
+    expect(issues).toEqual([]);
+  });
+
+  it('still reports a parameter that the body never reads', () => {
+    const issues = unused(`function two($x, other, spare) {
+  const a = $x;
+  const b = a + other;
+  return b;
+}`);
+    expect(issues.map((i) => i.title)).toEqual(['two() never reads spare']);
+  });
+});
+
 describe('reads — shipped samples', () => {
   const of = (id: string) => {
     const s = SAMPLES.find((x) => x.id === id);

@@ -883,8 +883,14 @@ export function analyze(source: string): Analysis {
     if (f.params.length >= 2) {
       const reads = new Set<string>();
       for (const id of f.nodeIds) {
+        // The entry label is the signature, so it mentions every parameter.
+        if (nodes[id]?.kind === 'entry') continue;
         const label = nodes[id]?.label ?? '';
-        for (const p of f.params) if (new RegExp(`\\b${p}\\b`).test(label)) reads.add(p);
+        for (const p of f.params) {
+          // `$` is part of an identifier here, so `\b` would miss a name like `$x`.
+          const name = p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          if (new RegExp(`(?<![\\w$])${name}(?![\\w$])`).test(label)) reads.add(p);
+        }
       }
       const unused = f.params.filter((p) => !reads.has(p));
       if (unused.length && f.nodeIds.length > 2) {
