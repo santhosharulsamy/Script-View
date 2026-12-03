@@ -45,6 +45,11 @@ describe('reads — code only', () => {
     expect(counts['id.n']).toBe(1);
     expect(counts['id.copy']).toBe(1);
   });
+
+  it('counts a read of a name that starts with $', () => {
+    const counts = reads('function f($el) { return $el; }');
+    expect(counts['f.$el']).toBe(1);
+  });
 });
 
 describe('reads — shipped samples', () => {

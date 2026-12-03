@@ -593,9 +593,11 @@ function extractVariables(
     add(m[1], lineOfOffset(m.index + m[0].indexOf(m[1])), m[2]);
   }
   // Count reads in code only: a name repeated inside a string is not a read.
+  // `$` is part of an identifier here, so `\b` would miss a name like `$el`.
   const code = maskQuoted(text);
   for (const v of map.values()) {
-    const uses = code.match(new RegExp(`\\b${v.name.replace(/\$/g, '\\$')}\\b`, 'g'))?.length ?? 0;
+    const name = v.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const uses = code.match(new RegExp(`(?<![\\w$])${name}(?![\\w$])`, 'g'))?.length ?? 0;
     // A parameter's declaration is not a write in the body, so it must not cancel a read.
     const writes = v.assignments.length - (v.isParam ? 1 : 0);
     v.reads = Math.max(0, uses - writes);
