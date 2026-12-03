@@ -1,3 +1,4 @@
+import { isDelugeSource, parseDeluge } from './deluge';
 import { parseScript, type CaseClause, type ParsedFunction, type Stmt } from './parse';
 import type {
   Analysis,
@@ -417,7 +418,9 @@ function walkStatementLines(params: {
 }
 
 function describeSimple(header: string): string {
-  const t = header.trim();
+  const t = header.trim().replace(/\s+·\s+[A-Za-z][A-Za-z ]*$/, '');
+  const log = t.match(/^info\s+(.+)$/s);
+  if (log) return `Logs ${humanize(log[1])}.`;
   const decl = t.match(/^(?:const|let|var|final|val)\s+([A-Za-z_$][\w$]*)\s*(?::[^=]+)?=\s*(.+)$/);
   if (decl) return `Sets ${decl[1]} to ${humanize(decl[2])}.`;
   const assign = t.match(/^([A-Za-z_$][\w$.[\]'"]*)\s*(=|\+=|-=|\*=|\/=)\s*(.+)$/);
@@ -490,6 +493,7 @@ function extractVariables(
   params: string[],
   fnName: string,
   lineOfOffset: (offset: number) => number,
+  typedDecl = false,
 ): VariableInfo[] {
   const map = new Map<string, VariableInfo>();
   const add = (name: string, line: number, expr: string, isParam = false) => {
@@ -505,7 +509,10 @@ function extractVariables(
 
   for (const p of params) add(p, 1, 'parameter', true);
 
-  const declRe = /\b(?:const|let|var|final|val|auto)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;\n]+)?=\s*([^;\n]*)/g;
+  const declWords = typedDecl
+    ? 'const|let|var|final|val|auto|map|list|collection|date|datetime|string|int|long|double|decimal|bool|boolean|any|file|json'
+    : 'const|let|var|final|val|auto';
+  const declRe = new RegExp(`\\b(?:${declWords})\\s+([A-Za-z_$][\\w$]*)\\s*(?::[^=;\\n]+)?=\\s*([^;\\n]*)`, 'g');
   let m: RegExpExecArray | null;
   while ((m = declRe.exec(text))) {
     add(m[1], lineOfOffset(m.index), m[2]);
@@ -592,7 +599,7 @@ function bfsReach(entry: string, edges: CFGEdge[]): Set<string> {
 }
 
 export function analyze(source: string): Analysis {
-  const parsed = parseScript(source);
+  const parsed = isDelugeSource(source) ? parseDeluge(source) : parseScript(source);
   const builder = new Builder('top level');
 
   const functions: FunctionInfo[] = [];
@@ -681,7 +688,13 @@ export function analyze(source: string): Analysis {
       for (let i = 0; i < abs && i < parsed.clean.length; i++) if (parsed.clean[i] === '\n') count++;
       return count;
     };
-    const vars = extractVariables(parsed.clean.slice(pf.def.bodyStart, pf.def.bodyEnd), pf.def.params, fnName, lineOfOffset);
+    const vars = extractVariables(
+      parsed.clean.slice(pf.def.bodyStart, pf.def.bodyEnd),
+      pf.def.params,
+      fnName,
+      lineOfOffset,
+      parsed.language === 'Deluge',
+    );
     allVars.push(...vars);
     const calls = extractCalls(parsed.clean.slice(pf.def.bodyStart, pf.def.bodyEnd), fnName, lineOfOffset);
     allCalls.push(...calls.filter((c) => !vars.some((v) => v.name === c.callee)));

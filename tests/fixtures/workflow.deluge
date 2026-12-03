@@ -1,0 +1,18 @@
+// Creator workflow — on submit, flag high-value orders for review.
+if (input.Total > 1000)
+{
+    input.Needs_Review = true;
+    info "Flagged for review: " + input.Order_Id;
+}
+else
+{
+    input.Needs_Review = false;
+}
+
+for each line in input.Line_Items
+{
+    if (line.Discount > 50)
+    {
+        input.Needs_Review = true;
+    }
+}

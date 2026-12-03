@@ -156,6 +156,85 @@ function authorize(request, session) {
   return { ok: true, scope: role };
 }`,
   },
+  {
+    id: 'zoho-deal-summary',
+    name: 'deal-summary.deluge',
+    label: 'CRM deal summary',
+    blurb: 'Zoho CRM lookup, a for-each over line items and a try/catch around the update.',
+    code: `// CRM custom function — summarises a deal's line items.
+void automation.stamp_deal_summary(string dealId, string stage)
+{
+    deal = zoho.crm.getRecordById("Deals", dealId.toLong());
+    if (deal == null)
+    {
+        info "Deal not found: " + dealId;
+        return;
+    }
+
+    total = 0;
+    items = deal.get("Line_Items");
+    for each item in items
+    {
+        if (item.get("Quantity") <= 0)
+        {
+            continue;
+        }
+        total = total + (item.get("Price") * item.get("Quantity"));
+    }
+
+    summary = Map();
+    summary.put("Total", total);
+    summary.put("Stage", stage);
+
+    try
+    {
+        response = zoho.crm.updateRecord("Deals", dealId, summary);
+        info "Updated deal " + dealId;
+    }
+    catch (e)
+    {
+        info "Update failed: " + e;
+        response = invokeurl
+        [
+            url : "https://hooks.example.com/deal-failed"
+            type : POST
+            parameters : {"dealId" : dealId}
+        ];
+    }
+}`,
+  },
+  {
+    id: 'zoho-ticket-rollup',
+    name: 'ticket-rollup.deluge',
+    label: 'Creator ticket rollup',
+    blurb: 'Nested for-each loops, app function calls and map/list rows.',
+    code: `// Creator scheduled function — roll up open tickets per owner.
+void thisapp.RollupTickets(date runDate)
+{
+    owners = {"amara", "ravi", "mei"};
+    report = List();
+
+    for each owner in owners
+    {
+        tickets = thisapp.Tickets_for_Owner(owner);
+        open = 0;
+        for each ticket in tickets
+        {
+            if (ticket.Status == "Open")
+            {
+                open = open + 1;
+            }
+        }
+        row = Map();
+        row.put("Owner", owner);
+        row.put("Open", open);
+        report.add(row);
+    }
+
+    info "Rolled up " + runDate;
+    return report;
+}`,
+  },
 ];
 
 export const DEFAULT_SAMPLE = SAMPLES[0];
