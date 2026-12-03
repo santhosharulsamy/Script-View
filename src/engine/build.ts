@@ -488,6 +488,78 @@ function collectConditions(stmts: Stmt[]): number {
   return count;
 }
 
+/** Index of the `}` closing the `{` at `open`, ignoring braces inside strings. */
+function braceEnd(src: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < src.length; i++) {
+    const c = src[i];
+    if (c === '"' || c === "'" || c === '`') {
+      i++;
+      while (i < src.length) {
+        if (src[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (src[i] === c) break;
+        i++;
+      }
+      continue;
+    }
+    if (c === '{') depth++;
+    else if (c === '}') {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Blank the inside of quoted strings, so a name that only appears in a message
+ * or a map key is not counted as a read. A `${…}` interpolation in a template
+ * literal is real code and stays visible.
+ */
+function maskQuoted(src: string): string {
+  const out = src.split('');
+  const blank = (from: number, to: number) => {
+    for (let k = Math.max(0, from); k < to && k < out.length; k++) {
+      if (out[k] !== '\n') out[k] = ' ';
+    }
+  };
+  let i = 0;
+  while (i < src.length) {
+    const quote = src[i];
+    if (quote !== '"' && quote !== "'" && quote !== '`') {
+      i++;
+      continue;
+    }
+    let segment = i;
+    let j = i + 1;
+    while (j < src.length) {
+      if (src[j] === '\\') {
+        j += 2;
+        continue;
+      }
+      if (quote === '`' && src[j] === '$' && src[j + 1] === '{') {
+        blank(segment, j + 1);
+        const end = braceEnd(src, j + 1);
+        if (end < 0) {
+          j = src.length;
+          break;
+        }
+        j = end + 1;
+        segment = j;
+        continue;
+      }
+      if (src[j] === quote) break;
+      j++;
+    }
+    blank(segment, Math.min(j, src.length));
+    i = Math.min(j + 1, src.length);
+  }
+  return out.join('');
+}
+
 function extractVariables(
   text: string,
   params: string[],
@@ -521,9 +593,13 @@ function extractVariables(
   while ((m = assignRe.exec(text))) {
     add(m[1], lineOfOffset(m.index + m[0].indexOf(m[1])), m[2]);
   }
+  // Count reads in code only: a name repeated inside a string is not a read.
+  const code = maskQuoted(text);
   for (const v of map.values()) {
-    const uses = text.match(new RegExp(`\\b${v.name.replace(/\$/g, '\\$')}\\b`, 'g'))?.length ?? 0;
-    v.reads = Math.max(0, uses - v.assignments.length);
+    const uses = code.match(new RegExp(`\\b${v.name.replace(/\$/g, '\\$')}\\b`, 'g'))?.length ?? 0;
+    // A parameter's declaration is not a write in the body, so it must not cancel a read.
+    const writes = v.assignments.length - (v.isParam ? 1 : 0);
+    v.reads = Math.max(0, uses - writes);
     v.assignments.sort((a, b) => a.line - b.line);
     const deduped = v.assignments.filter((a, i) => i === 0 || a.line !== v.assignments[i - 1].line);
     v.assignments = deduped;
